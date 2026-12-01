@@ -18,7 +18,7 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function queryFromScope(scope: unknown) {
+export function queryFromScope(scope: unknown) {
   if (!isObject(scope)) return null;
   const dateFrom = typeof scope.date_from === "string" ? scope.date_from : "";
   const dateTo = typeof scope.date_to === "string" ? scope.date_to : "";
@@ -36,8 +36,9 @@ function queryFromScope(scope: unknown) {
     "finder_question",
   ];
   for (const field of fields) {
-    if (Array.isArray(filters[field]) && filters[field].every((value) => typeof value === "string")) {
-      params.set(field, (filters[field] as string[]).join(","));
+    const values = filters[field];
+    if (Array.isArray(values) && values.length > 0 && values.every((value) => typeof value === "string")) {
+      params.set(field, (values as string[]).join(","));
     }
   }
   const parsed = parseAnalyticsFilters(params);
