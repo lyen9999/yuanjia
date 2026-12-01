@@ -303,6 +303,10 @@ business_staff、B2C 測試身份操作。證據為實際網址、瀏覽器 acce
 
 ### 8.5 驗收案例狀態
 
+#### Analytics 排程到期判斷補充（2026-12-02）
+
+已新增純程式契約案例，確認每日 09:03（台北時間）排程會在 09:05 的下一個五分鐘 Cron tick 入列，並以 09:03 的原定時刻作為 `scheduled_for`；超過五分鐘的輪詢窗口不補跑。另涵蓋每週／每月排程跨越本地午夜時的日期判斷。這些案例驗證排程到期 helper 與入列時間來源，尚未在隔離 Supabase 上實際呼叫 Cron route，也未驗收資料庫唯一索引的重複入列行為，因此 AC-A04 仍為部分通過。
+
 自動化案例已涵蓋 AC-D04、AC-D05、AC-D07 的日期邊界、AC-N05 的 query 正規化／API 非法輸入、AC-I06／AC-U07 的版本衝突與結果不確定契約、Admin auth 服務中斷與 staff 導頁回歸，以及成功覆蓋才補零的分析資料規則；這些案例可標為「通過」（證據為 `tests/contracts/admin-auth.test.mjs` 與 `tests/contracts/admin-interactions.test.mjs`）。
 
 最新 real runner 共 44 案例，44 通過、0 失敗；停用公司登入阻擋、第二公司 RFQ 隔離與 seed rerun 均已在補回本機 fixture identity 後通過。下列 AC 清單是另外列出的人工／瀏覽器驗收，不等同於 real runner。

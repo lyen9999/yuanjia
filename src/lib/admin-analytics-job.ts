@@ -1,4 +1,4 @@
-import { isScheduleDue, nextRetryAt, taipeiParts, type ScheduleDefinition } from "@/lib/admin-analytics-extensions";
+import { getDueScheduleAt, nextRetryAt, taipeiParts, type ScheduleDefinition } from "@/lib/admin-analytics-extensions";
 import { getB2bAnalyticsReport, parseAnalyticsFilters, reportToCsv } from "@/lib/analytics/report";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -104,11 +104,10 @@ async function enqueueDueSchedules(admin: ReturnType<typeof createAdminClient>, 
     .select("id, name, frequency, time_local, weekday, month_day, query_scope, created_by")
     .eq("is_active", true);
   if (error) throw error;
-  const current = taipeiParts(now);
-  const scheduledFor = new Date(`${current.date}T${current.hour.toString().padStart(2, "0")}:${current.minute.toString().padStart(2, "0")}:00+08:00`).toISOString();
   let queued = 0;
   for (const schedule of (data ?? []) as ScheduleRow[]) {
-    if (!isScheduleDue(schedule, now)) continue;
+    const scheduledFor = getDueScheduleAt(schedule, now);
+    if (!scheduledFor) continue;
     const { error: insertError } = await admin.from("admin_analytics_export_runs").insert({
       schedule_id: schedule.id,
       triggered_by: schedule.created_by,

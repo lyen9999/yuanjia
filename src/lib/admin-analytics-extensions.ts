@@ -47,18 +47,36 @@ export function taipeiParts(value: Date | string = new Date()) {
   };
 }
 
-export function isScheduleDue(schedule: ScheduleDefinition, now: Date | string = new Date()) {
-  const current = taipeiParts(now);
-  const [hour, minute] = schedule.time_local.split(":").map(Number);
-  if (current.hour !== hour || current.minute !== minute) return false;
-  if (schedule.frequency === "weekly") return current.weekday === schedule.weekday;
-  if (schedule.frequency === "monthly") {
-    const lastDay = new Date(Date.UTC(Number(current.date.slice(0, 4)), Number(current.date.slice(5, 7)), 0)).getUTCDate();
-    return current.day === Math.min(schedule.month_day ?? 1, lastDay);
+export function getDueScheduleAt(schedule: ScheduleDefinition, now: Date | string = new Date()) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const currentMs = nowDate.getTime();
+  if (!Number.isFinite(currentMs)) return null;
+
+  const currentDate = taipeiParts(nowDate).date;
+  if (!currentDate) return null;
+  const [year, month, day] = currentDate.split("-").map(Number);
+  const previousDate = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+  const localTime = schedule.time_local.slice(0, 5);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(localTime)) return null;
+  const intervalMs = 5 * 60 * 1000;
+
+  for (const occurrenceDate of [currentDate, previousDate]) {
+    const [occurrenceYear, occurrenceMonth, occurrenceDay] = occurrenceDate.split("-").map(Number);
+    const occurrenceWeekday = new Date(Date.UTC(occurrenceYear, occurrenceMonth - 1, occurrenceDay)).getUTCDay();
+    const lastDay = new Date(Date.UTC(occurrenceYear, occurrenceMonth, 0)).getUTCDate();
+    if (schedule.frequency === "weekly" && occurrenceWeekday !== schedule.weekday) continue;
+    if (schedule.frequency === "monthly" && occurrenceDay !== Math.min(schedule.month_day ?? 1, lastDay)) continue;
+
+    const scheduledAtMs = new Date(occurrenceDate + "T" + localTime + ":00+08:00").getTime();
+    const elapsedMs = currentMs - scheduledAtMs;
+    if (elapsedMs >= 0 && elapsedMs < intervalMs) return new Date(scheduledAtMs).toISOString();
   }
-  return true;
+  return null;
 }
 
+export function isScheduleDue(schedule: ScheduleDefinition, now: Date | string = new Date()) {
+  return getDueScheduleAt(schedule, now) !== null;
+}
 export function isBusinessAnomaly(current: number, previous: number) {
   if (current === 0 && previous > 0) return true;
   return previous >= 10 && current <= previous * 0.5;
