@@ -1,4 +1,4 @@
-import { getDueScheduleAt, nextRetryAt, taipeiParts, type ScheduleDefinition } from "@/lib/admin-analytics-extensions";
+import { getDueScheduleAt, hasNoEventsWithBaseline, isBusinessAnomaly, nextRetryAt, taipeiParts, type ScheduleDefinition } from "@/lib/admin-analytics-extensions";
 import { getB2bAnalyticsReport, parseAnalyticsFilters, reportToCsv } from "@/lib/analytics/report";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -48,6 +48,17 @@ function dateOffset(date: string, days: number) {
   const value = new Date(`${date}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
+}
+
+function summaryMetric(result: { data: unknown }, key: string) {
+  if (!isObject(result.data) || !isObject(result.data.totals)) {
+    throw new Error("Analytics 告警檢查未取得有效摘要資料。");
+  }
+  const value = result.data.totals[key];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Analytics 告警檢查的 ${key} 指標無效。`);
+  }
+  return value;
 }
 
 async function saveAlert(
@@ -206,23 +217,40 @@ async function cleanupExpiredFiles(admin: ReturnType<typeof createAdminClient>, 
   return (data ?? []).length;
 }
 
-async function checkBusinessAlerts(admin: ReturnType<typeof createAdminClient>, now: Date) {
+export async function checkBusinessAlerts(admin: ReturnType<typeof createAdminClient>, now: Date) {
   const current = taipeiParts(now);
   if (current.hour !== 8 || current.minute !== 0) return;
   const today = taipeiParts(now).date;
   const yesterday = dateOffset(today, -1);
   const previous = dateOffset(today, -2);
-  const [currentResult, previousResult] = await Promise.all([
+  const previousSevenDays = dateOffset(yesterday, -7);
+  const [currentResult, previousResult, baselineResult] = await Promise.all([
     admin.rpc("admin_b2b_analytics_summary", { p_date_from: `${yesterday}T00:00:00+08:00`, p_date_to: `${today}T00:00:00+08:00`, p_grain: "day", p_filters: {} }),
     admin.rpc("admin_b2b_analytics_summary", { p_date_from: `${previous}T00:00:00+08:00`, p_date_to: `${yesterday}T00:00:00+08:00`, p_grain: "day", p_filters: {} }),
+    admin.rpc("admin_b2b_analytics_summary", { p_date_from: `${previousSevenDays}T00:00:00+08:00`, p_date_to: `${yesterday}T00:00:00+08:00`, p_grain: "day", p_filters: {} }),
   ]);
-  if (currentResult.error || previousResult.error) throw currentResult.error ?? previousResult.error;
-  const currentEvents = Number(currentResult.data?.totals?.events ?? 0);
-  const previousEvents = Number(previousResult.data?.totals?.events ?? 0);
-  if (currentEvents === 0 || (previousEvents >= 10 && currentEvents <= previousEvents * 0.5)) {
-    await saveAlert(admin, "b2b_events_drop", "global", "B2B 事件量異常下降", `昨日事件 ${currentEvents.toLocaleString("zh-TW")}，前日 ${previousEvents.toLocaleString("zh-TW")}。`, { current_events: currentEvents, previous_events: previousEvents });
+  if (currentResult.error || previousResult.error || baselineResult.error) {
+    throw currentResult.error ?? previousResult.error ?? baselineResult.error;
+  }
+  const currentEvents = summaryMetric(currentResult, "events");
+  const previousEvents = summaryMetric(previousResult, "events");
+  const previousSevenDayEvents = summaryMetric(baselineResult, "events");
+  const currentActiveCompanies = summaryMetric(currentResult, "active_companies");
+  const previousActiveCompanies = summaryMetric(previousResult, "active_companies");
+
+  const eventsAnomaly = isBusinessAnomaly(currentEvents, previousEvents)
+    || hasNoEventsWithBaseline(currentEvents, previousSevenDayEvents);
+  if (eventsAnomaly) {
+    await saveAlert(admin, "b2b_events_drop", "global", "B2B 事件量異常下降", `昨日事件 ${currentEvents.toLocaleString("zh-TW")}，前日 ${previousEvents.toLocaleString("zh-TW")}，此前七日 ${previousSevenDayEvents.toLocaleString("zh-TW")}。`, { current_events: currentEvents, previous_events: previousEvents, previous_seven_day_events: previousSevenDayEvents });
   } else {
     await recoverAlert(admin, "b2b_events_drop", "global");
+  }
+
+  const activeCompaniesAnomaly = isBusinessAnomaly(currentActiveCompanies, previousActiveCompanies);
+  if (activeCompaniesAnomaly) {
+    await saveAlert(admin, "b2b_active_companies_drop", "global", "B2B 活躍企業數異常下降", `昨日活躍企業 ${currentActiveCompanies.toLocaleString("zh-TW")}，前日 ${previousActiveCompanies.toLocaleString("zh-TW")}。`, { current_active_companies: currentActiveCompanies, previous_active_companies: previousActiveCompanies });
+  } else {
+    await recoverAlert(admin, "b2b_active_companies_drop", "global");
   }
 }
 
