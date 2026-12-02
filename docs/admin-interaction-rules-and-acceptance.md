@@ -289,7 +289,7 @@ business_staff、B2C 測試身份操作。證據為實際網址、瀏覽器 acce
 | AC-A02 未遮罩客戶下鑽 | 通過（隔離多企業 fixture） | 在隔離資料庫建立 5 家本地驗收企業後，從報表進入客戶明細看到 6 家企業的名稱／代碼與聚合欄位；搜尋 `W910001` 後顯示 1 家。未出現 Auth email、user ID、session ID 或原始 `event_data`；少於 5 家的事件／分類／通路／商品仍顯示「其他（已遮罩）」。 |
 | AC-A03 Admin／business_staff API 邊界 | 通過 | Admin 對明細、常用篩選、排程、告警、匯出五組 API 均回 200；`business_staff` 同組請求均回 403 且沒有資料。 |
 | AC-A04 週／月排程 | 部分通過 | UI 頻率選單可選每日／每週／每月；每月輸入 `131` 立即顯示 1–31 驗證錯誤，修正為 `31` 後可保存。隔離資料庫核對每週週一 08:00、每月 31 日 08:00、`Asia/Taipei` 與固定 scope snapshot。尚未以實際時鐘跑到 08:00，月底落最後一天與錯過不補跑仍未收件。 |
-| AC-A05 排程成功／失敗重試 | 部分通過，尚未收件 | 合法 Cron secret 回 200；最小合法 scope 成功產生聚合 CSV（34 列）並寫入私有 Storage／audit。故意失效 scope 實測第 1、2、3 次重試，耗盡後只建立 1 筆 `scheduled_export_failure` 告警。另發現 UI 產生的固定 scope 含空陣列，Cron 會序列化成空 query 值而立即失敗；根因在 `src/lib/admin-analytics-job.ts` 的 `queryFromScope`，應省略空陣列後才符合完整案例。Storage 實際故障分支尚未執行。 |
+| AC-A05 排程成功／失敗重試 | 部分通過，尚未收件 | 合法 Cron secret 回 200；最小合法 scope 成功產生聚合 CSV（34 列）並寫入私有 Storage／audit。故意失效 scope 實測第 1、2、3 次重試，耗盡後只建立 1 筆 `scheduled_export_failure` 告警。另發現 UI 產生的固定 scope 含空陣列，Cron 會序列化成空 query 值而立即失敗；根因在 `src/lib/admin-analytics-job.ts` 的 `queryFromScope`，應省略空陣列後才符合完整案例。Storage 清理新增模擬錯誤與重試測試；真實 Storage 故障分支尚未執行。 |
 | AC-A06 異常告警與恢復 | 部分通過（程式行為），尚未真實收件 | 新增 job 層級案例覆蓋前一完整日與前 7 日基準、事件數與活躍企業數分開告警／恢復，以及無效摘要不可視為 0。尚未在隔離 Supabase 注入實際指標、連續 503／逾時及恢復，也未驗收資料庫去重。 |
 | Analytics CSV 匯出 | 通過（成功回饋子案例） | 下載完成 toast 顯示 `已下載 b2b-analytics-2026-09-11.csv`；聚合 CSV 與檔名回饋已在瀏覽器確認。 |
 | `business_staff` 非法 Analytics tab | 通過（修正後） | `business_staff` 登入後直接開啟 `/admin?tab=analytics`，導向 `/admin/business?tab=b2b-products`，只保留企業詢價／商品型錄入口。 |
@@ -299,7 +299,7 @@ business_staff、B2C 測試身份操作。證據為實際網址、瀏覽器 acce
 | 鍵盤操作 | 通過（可達性子案例） | RFQ 詳情從跳到主要內容開始以 Tab 導覽，第三次 Tab 聚焦「← 返回詢價清單」；主要按鈕可進入鍵盤焦點。完整所有表格／對話框的鍵盤遍歷仍未逐項收件。 |
 | 200% 縮放 | 通過（RFQ 子案例） | Chrome 原生縮放實際調至 200%，320px RFQ 詳情仍可讀、返回與狀態按鈕仍可操作，沒有明顯水平溢位；驗收後已恢復瀏覽器為 100%。 |
 
-本輪未宣稱全部 AC-A01～AC-A06 通過：AC-A01 尚缺完整 UI 修改／刪除；AC-A04 尚缺真實排程時點、月底與錯過不補跑；AC-A05 的 UI 空陣列 scope 會造成執行失敗且 Storage 故障分支未做；AC-A06 已有 job 層級程式案例，仍缺隔離 Supabase 指標、503／逾時與恢復的實際故障注入及資料庫去重驗證。未遮罩客戶下鑽、RFQ 手機詳情、鍵盤與 200% 縮放已有上述可重現子案例通過。DevTools 的 Next 開發期 issue badge 與瀏覽器 extension 訊息不列為產品驗收失敗。
+本輪未宣稱全部 AC-A01～AC-A06 通過：AC-A01 尚缺完整 UI 修改／刪除；AC-A04 尚缺真實排程時點、月底與錯過不補跑；AC-A05 的 UI 空陣列 scope 會造成執行失敗，Storage 清理雖有模擬錯誤與重試測試，真實 Storage 故障分支仍未做；AC-A06 已有 job 層級程式案例，仍缺隔離 Supabase 指標、503／逾時與恢復的實際故障注入及資料庫去重驗證。未遮罩客戶下鑽、RFQ 手機詳情、鍵盤與 200% 縮放已有上述可重現子案例通過。DevTools 的 Next 開發期 issue badge 與瀏覽器 extension 訊息不列為產品驗收失敗。
 
 ### 8.5 驗收案例狀態
 
@@ -310,6 +310,10 @@ business_staff、B2C 測試身份操作。證據為實際網址、瀏覽器 acce
 #### Analytics 告警條件與恢復補充（2026-12-02）
 
 新增 job 層級行為測試，確認業務指標比較前一完整日與前一日；前 7 個完整日事件數需達 10 才能觸發零事件告警；事件數與活躍企業數使用獨立規則鍵並分別恢復；缺少有效聚合數值會使告警檢查失敗，不會被當成 0。尚未以隔離 Supabase 實際注入告警／恢復資料，也未驗收真實資料庫的去重約束，因此 AC-A06 仍為部分通過。
+
+#### Analytics 匯出檔案清理錯誤處理補充（2026-12-02）
+
+新增 Storage 與資料庫錯誤的 job 層級行為測試：Storage 刪除失敗時保留 `file_path`，資料庫清除路徑失敗時也留下可由下一次 Cron 重試的資料列；單筆 Storage 失敗不阻止其他到期檔案繼續處理。此證據來自隔離 mock，尚未在隔離 Supabase 實際注入 Storage 權限／服務錯誤，也未驗收遠端 retry 結果。
 
 自動化案例已涵蓋 AC-D04、AC-D05、AC-D07 的日期邊界、AC-N05 的 query 正規化／API 非法輸入、AC-I06／AC-U07 的版本衝突與結果不確定契約、Admin auth 服務中斷與 staff 導頁回歸，以及成功覆蓋才補零的分析資料規則；這些案例可標為「通過」（證據為 `tests/contracts/admin-auth.test.mjs` 與 `tests/contracts/admin-interactions.test.mjs`）。
 

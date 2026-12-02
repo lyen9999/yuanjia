@@ -202,7 +202,20 @@ async function executeQueuedRuns(admin: ReturnType<typeof createAdminClient>, no
   return succeeded;
 }
 
-async function cleanupExpiredFiles(admin: ReturnType<typeof createAdminClient>, now: Date) {
+function logCleanupFailure(runId: string, stage: "storage_remove" | "database_clear_path", error: unknown) {
+  const message = error instanceof Error
+    ? error.message
+    : isObject(error) && typeof error.message === "string"
+      ? error.message
+      : "Unknown cleanup error";
+  console.error("Admin Analytics export cleanup failed", {
+    run_id: runId,
+    stage,
+    error: message.slice(0, 300),
+  });
+}
+
+export async function cleanupExpiredFiles(admin: ReturnType<typeof createAdminClient>, now: Date) {
   const { data, error } = await admin
     .from("admin_analytics_export_runs")
     .select("id, file_path")
@@ -210,11 +223,36 @@ async function cleanupExpiredFiles(admin: ReturnType<typeof createAdminClient>, 
     .not("file_path", "is", null)
     .limit(50);
   if (error) throw error;
+  let cleaned = 0;
   for (const run of data ?? []) {
-    if (run.file_path) await admin.storage.from(EXPORT_BUCKET).remove([run.file_path]);
-    await admin.from("admin_analytics_export_runs").update({ file_path: null }).eq("id", run.id);
+    if (!run.file_path) continue;
+    let removeError: unknown = null;
+    try {
+      ({ error: removeError } = await admin.storage.from(EXPORT_BUCKET).remove([run.file_path]));
+    } catch (error) {
+      removeError = error;
+    }
+    if (removeError) {
+      logCleanupFailure(run.id, "storage_remove", removeError);
+      continue;
+    }
+
+    let updateError: unknown = null;
+    try {
+      ({ error: updateError } = await admin
+        .from("admin_analytics_export_runs")
+        .update({ file_path: null })
+        .eq("id", run.id));
+    } catch (error) {
+      updateError = error;
+    }
+    if (updateError) {
+      logCleanupFailure(run.id, "database_clear_path", updateError);
+      continue;
+    }
+    cleaned += 1;
   }
-  return (data ?? []).length;
+  return cleaned;
 }
 
 export async function checkBusinessAlerts(admin: ReturnType<typeof createAdminClient>, now: Date) {
