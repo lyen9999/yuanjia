@@ -70,3 +70,15 @@ test("analytics panel exposes the shared filters, alert, schedule and drilldown 
   assert.match(panel, /少於 5 家.*不可下鑽|不可下鑽/);
   assert.match(panel, /\/api\/admin\/analytics\/drilldown/);
 });
+
+test("saved filters expose selected-record updates and confirmed deletion", () => {
+  const panel = read("src/app/admin/analytics-report-panel.tsx");
+  assert.match(panel, /async function updateSavedFilter\(\)/);
+  assert.match(panel, /\/api\/admin\/analytics\/saved-filters\/\$\{selected\.id\}/);
+  assert.match(panel, /method: "PATCH"/);
+  assert.match(panel, /name: selectedSavedFilterName\.trim\(\), scope/);
+  assert.match(panel, /async function deleteSavedFilter\(\)/);
+  assert.match(panel, /window\.confirm\(`確定刪除常用篩選/);
+  assert.match(panel, /method: "DELETE"/);
+  assert.match(panel, /更新條件/);
+});
