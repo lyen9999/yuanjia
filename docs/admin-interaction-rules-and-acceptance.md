@@ -315,6 +315,10 @@ business_staff、B2C 測試身份操作。證據為實際網址、瀏覽器 acce
 
 新增 Storage 與資料庫錯誤的 job 層級行為測試：Storage 刪除失敗時保留 `file_path`，資料庫清除路徑失敗時也留下可由下一次 Cron 重試的資料列；單筆 Storage 失敗不阻止其他到期檔案繼續處理。此證據來自隔離 mock，尚未在隔離 Supabase 實際注入 Storage 權限／服務錯誤，也未驗收遠端 retry 結果。
 
+#### Analytics 常用篩選 UI 生命週期補充（2026-12-03）
+
+常用篩選 UI 已增加所選項目的名稱／目前已套用條件更新，以及刪除確認。更新與刪除成功後才同步本地列表；API 失敗時保留列表資料並顯示錯誤。專屬契約 5/5 通過，完整契約 83 項通過、9 項因未提供本機整合環境而略過，lint 與 `git diff --check` 通過。`pnpm test:contracts:real` 因此工作副本沒有 `.env.local`／`.env.test.local` 所需的本機 Supabase URL、測試密鑰與展示帳號設定，在啟動伺服器前停止。AC-A01 仍為部分通過；登入後瀏覽器完整生命週期及快捷日期跨日行為尚未驗收。
+
 自動化案例已涵蓋 AC-D04、AC-D05、AC-D07 的日期邊界、AC-N05 的 query 正規化／API 非法輸入、AC-I06／AC-U07 的版本衝突與結果不確定契約、Admin auth 服務中斷與 staff 導頁回歸，以及成功覆蓋才補零的分析資料規則；這些案例可標為「通過」（證據為 `tests/contracts/admin-auth.test.mjs` 與 `tests/contracts/admin-interactions.test.mjs`）。
 
 最新 real runner 共 44 案例，44 通過、0 失敗；停用公司登入阻擋、第二公司 RFQ 隔離與 seed rerun 均已在補回本機 fixture identity 後通過。下列 AC 清單是另外列出的人工／瀏覽器驗收，不等同於 real runner。

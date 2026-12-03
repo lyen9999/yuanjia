@@ -291,6 +291,7 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
   const [savedFilterName, setSavedFilterName] = useState("");
   const [selectedSavedFilter, setSelectedSavedFilter] = useState("");
+  const [selectedSavedFilterName, setSelectedSavedFilterName] = useState("");
   const [schedules, setSchedules] = useState<AnalyticsSchedule[]>([]);
   const [scheduleName, setScheduleName] = useState("");
   const [scheduleFrequency, setScheduleFrequency] = useState<AnalyticsSchedule["frequency"]>("daily");
@@ -444,6 +445,43 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
       setManagementError("");
     } catch (reason) {
       setManagementError(reason instanceof Error ? reason.message : "目前無法保存常用篩選。");
+    }
+  }
+
+  async function updateSavedFilter() {
+    const selected = savedFilters.find((item) => item.id === selectedSavedFilter);
+    const scope = currentScope();
+    if (!selected || !scope || !selectedSavedFilterName.trim()) {
+      setManagementError("請先選擇常用篩選並確認名稱與報表條件。");
+      return;
+    }
+    try {
+      const result = await adminRequest<{ filter: SavedFilter }>(`/api/admin/analytics/saved-filters/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: selectedSavedFilterName.trim(), scope }),
+      });
+      setSavedFilters((current) => [result.filter, ...current.filter((item) => item.id !== result.filter.id)]);
+      setSelectedSavedFilterName(result.filter.name);
+      setManagementMessage(`已更新常用篩選「${result.filter.name}」。`);
+      setManagementError("");
+    } catch (reason) {
+      setManagementError(reason instanceof Error ? reason.message : "目前無法更新常用篩選。");
+    }
+  }
+
+  async function deleteSavedFilter() {
+    const selected = savedFilters.find((item) => item.id === selectedSavedFilter);
+    if (!selected || !window.confirm(`確定刪除常用篩選「${selected.name}」嗎？`)) return;
+    try {
+      await adminRequest(`/api/admin/analytics/saved-filters/${selected.id}`, { method: "DELETE" });
+      setSavedFilters((current) => current.filter((item) => item.id !== selected.id));
+      setSelectedSavedFilter("");
+      setSelectedSavedFilterName("");
+      setManagementMessage(`已刪除常用篩選「${selected.name}」。`);
+      setManagementError("");
+    } catch (reason) {
+      setManagementError(reason instanceof Error ? reason.message : "目前無法刪除常用篩選。");
     }
   }
 
@@ -635,14 +673,19 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
             <summary className="cursor-pointer font-bold text-[#17242A]">常用篩選</summary>
             <div className="mt-4 space-y-3">
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <label className="text-sm font-semibold text-[#536168]">載入已保存條件<select className={inputClass} onChange={(event) => setSelectedSavedFilter(event.target.value)} value={selectedSavedFilter}><option value="">選擇常用篩選</option>{savedFilters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                <label className="text-sm font-semibold text-[#536168]">載入已保存條件<select className={inputClass} onChange={(event) => { const id = event.target.value; setSelectedSavedFilter(id); setSelectedSavedFilterName(savedFilters.find((item) => item.id === id)?.name ?? ""); }} value={selectedSavedFilter}><option value="">選擇常用篩選</option>{savedFilters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                 <button className={`${buttonClass} self-end border border-[#B8CBD4] bg-white text-[#00457F] hover:bg-[#EAF5FB]`} disabled={!selectedSavedFilter} onClick={loadSavedFilter} type="button">套用</button>
               </div>
+              {selectedSavedFilter ? <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                <label className="text-sm font-semibold text-[#536168]">更新所選條件與名稱<input className={inputClass} maxLength={80} onChange={(event) => setSelectedSavedFilterName(event.target.value)} value={selectedSavedFilterName} /></label>
+                <button className={`${buttonClass} self-end border border-[#B8CBD4] bg-white text-[#00457F] hover:bg-[#EAF5FB]`} disabled={!selectedSavedFilterName.trim()} onClick={() => void updateSavedFilter()} type="button">更新條件</button>
+                <button className={`${buttonClass} self-end border border-[#F0C6C3] bg-white text-[#A43B34] hover:bg-[#FFF3F2]`} onClick={() => void deleteSavedFilter()} type="button">刪除</button>
+              </div> : null}
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <label className="text-sm font-semibold text-[#536168]">保存目前日期與篩選<input className={inputClass} maxLength={80} onChange={(event) => setSavedFilterName(event.target.value)} placeholder="例如：本月 RFQ 追蹤" value={savedFilterName} /></label>
                 <button className={`${buttonClass} self-end bg-[#005DAA] text-white hover:bg-[#00457F]`} disabled={!savedFilterName.trim()} onClick={() => void saveFilter()} type="button">保存</button>
               </div>
-              <p className="text-xs text-[#809099]">只保存日期、篩選與事件條件；不保存客戶明細或原始事件。</p>
+              <p className="text-xs text-[#809099]">更新會以目前報表已套用的日期與篩選取代所選項目。只保存日期、篩選與事件條件；不保存客戶明細或原始事件。</p>
             </div>
           </details>
 
