@@ -135,8 +135,7 @@ async function enqueueDueSchedules(admin: ReturnType<typeof createAdminClient>, 
 
 async function executeRun(admin: ReturnType<typeof createAdminClient>, run: JsonObject & { id: string; attempt: number; max_attempts: number; query_scope: JsonObject; schedule_id: string | null; triggered_by: string | null }) {
   const now = new Date();
-  const attempt = Number(run.attempt ?? 0) + 1;
-  await admin.from("admin_analytics_export_runs").update({ status: "running", attempt, started_at: now.toISOString(), error_message: null }).eq("id", run.id);
+  const attempt = Number(run.attempt ?? 0);
   try {
     const query = queryFromScope(run.query_scope);
     if (!query) throw new Error("排程條件已失效，請重新建立排程。");
@@ -160,7 +159,7 @@ async function executeRun(admin: ReturnType<typeof createAdminClient>, run: Json
       row_count: rowCount,
     });
     if (auditError) throw auditError;
-    await admin.from("admin_analytics_export_runs").update({
+    const { error: completionError } = await admin.from("admin_analytics_export_runs").update({
       status: "succeeded",
       file_path: filePath,
       file_name: fileName,
@@ -168,18 +167,20 @@ async function executeRun(admin: ReturnType<typeof createAdminClient>, run: Json
       completed_at: new Date().toISOString(),
       expires_at: expiresAt,
       next_retry_at: null,
-    }).eq("id", run.id);
+    }).eq("id", run.id).eq("status", "running");
+    if (completionError) throw completionError;
     return { succeeded: true };
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 500) : "排程匯出失敗。";
     const exhausted = attempt >= Number(run.max_attempts ?? 3);
-    await admin.from("admin_analytics_export_runs").update({
+    const { error: failureUpdateError } = await admin.from("admin_analytics_export_runs").update({
       status: "failed",
       attempt,
       error_message: message,
       completed_at: exhausted ? new Date().toISOString() : null,
       next_retry_at: exhausted ? null : nextRetryAt(now),
-    }).eq("id", run.id);
+    }).eq("id", run.id).eq("status", "running");
+    if (failureUpdateError) throw failureUpdateError;
     if (exhausted && run.schedule_id) {
       await saveAlert(admin, "scheduled_export_failure", run.schedule_id, "排程匯出失敗", `排程匯出連續失敗：${message}`, { run_id: run.id });
     }
@@ -187,17 +188,38 @@ async function executeRun(admin: ReturnType<typeof createAdminClient>, run: Json
   }
 }
 
-async function executeQueuedRuns(admin: ReturnType<typeof createAdminClient>, now: Date) {
+async function claimQueuedRun(admin: ReturnType<typeof createAdminClient>, run: JsonObject & { id: string; status: string; attempt: number }, now: Date) {
+  if (run.status !== "queued" && run.status !== "failed") return null;
+  const attempt = Number(run.attempt ?? 0) + 1;
+  let claim = admin.from("admin_analytics_export_runs").update({
+    status: "running",
+    attempt,
+    started_at: now.toISOString(),
+    error_message: null,
+    next_retry_at: null,
+  }).eq("id", run.id);
+  if (run.status === "queued") claim = claim.eq("status", "queued");
+  else claim = claim.eq("status", "failed").lte("next_retry_at", now.toISOString());
+
+  const { data, error } = await claim
+    .select("id, attempt, max_attempts, query_scope, schedule_id, triggered_by")
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function executeQueuedRuns(admin: ReturnType<typeof createAdminClient>, now: Date) {
   const { data, error } = await admin
     .from("admin_analytics_export_runs")
-    .select("id, attempt, max_attempts, query_scope, schedule_id, triggered_by")
+    .select("id, status, attempt, max_attempts, next_retry_at, query_scope, schedule_id, triggered_by")
     .or(`status.eq.queued,and(status.eq.failed,next_retry_at.lte.${now.toISOString()})`)
     .order("created_at", { ascending: true })
     .limit(5);
   if (error) throw error;
   let succeeded = 0;
-  for (const run of (data ?? []) as Array<JsonObject & { id: string; attempt: number; max_attempts: number; query_scope: JsonObject; schedule_id: string | null; triggered_by: string | null }>) {
-    if ((await executeRun(admin, run)).succeeded) succeeded += 1;
+  for (const run of (data ?? []) as Array<JsonObject & { id: string; status: string; attempt: number }>) {
+    const claimedRun = await claimQueuedRun(admin, run, now);
+    if (claimedRun && (await executeRun(admin, claimedRun)).succeeded) succeeded += 1;
   }
   return succeeded;
 }

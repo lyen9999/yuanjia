@@ -319,6 +319,14 @@ business_staff、B2C 測試身份操作。證據為實際網址、瀏覽器 acce
 
 常用篩選 UI 已增加所選項目的名稱／目前已套用條件更新，以及刪除確認。更新與刪除成功後才同步本地列表；API 失敗時保留列表資料並顯示錯誤。專屬契約 5/5 通過，完整契約 83 項通過、9 項因未提供本機整合環境而略過，lint 與 `git diff --check` 通過。`pnpm test:contracts:real` 因此工作副本沒有 `.env.local`／`.env.test.local` 所需的本機 Supabase URL、測試密鑰與展示帳號設定，在啟動伺服器前停止。AC-A01 仍為部分通過；登入後瀏覽器完整生命週期及快捷日期跨日行為尚未驗收。
 
+#### Analytics Cron 工作原子領取補充（2026-12-03）
+
+Cron 仍會先讀取最多五筆候選工作，但開始執行前會以單筆條件更新領取：queued 工作要求資料庫當下仍是 queued；重試工作要求仍是 failed 且 `next_retry_at` 已到期。狀態轉為 running、attempt 遞增及清除舊 retry 時間在同一更新中完成，並只執行成功更新後回傳的資料列。成功／失敗結束更新也要求狀態仍為 running。
+
+雙 worker 契約案例讓兩個呼叫先讀到相同候選列，再同時競爭領取；queued 與已到期 failed 兩種狀態都只產生一次報表查詢、Storage 上傳與 audit 寫入。專屬案例 2/2 通過；靜態契約 53/53，完整契約 89 通過、9 略過，lint 通過。此併發證據使用共享狀態 mock；尚未在本機 PostgreSQL／Supabase 實際執行雙連線競爭。
+
+此修改不處理程序中斷後留下 running 的回收；該情境需另外定義安全 lease／重試規則。
+
 自動化案例已涵蓋 AC-D04、AC-D05、AC-D07 的日期邊界、AC-N05 的 query 正規化／API 非法輸入、AC-I06／AC-U07 的版本衝突與結果不確定契約、Admin auth 服務中斷與 staff 導頁回歸，以及成功覆蓋才補零的分析資料規則；這些案例可標為「通過」（證據為 `tests/contracts/admin-auth.test.mjs` 與 `tests/contracts/admin-interactions.test.mjs`）。
 
 最新 real runner 共 44 案例，44 通過、0 失敗；停用公司登入阻擋、第二公司 RFQ 隔離與 seed rerun 均已在補回本機 fixture identity 後通過。下列 AC 清單是另外列出的人工／瀏覽器驗收，不等同於 real runner。
