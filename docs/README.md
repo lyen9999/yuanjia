@@ -17,6 +17,7 @@
 | 文件 | 用途與狀態 |
 |---|---|
 | [Project Overview](../README.md) | 專案目標、功能、技術組成、C 的分工與已知範圍限制。 |
+| [元家企業 Web 專案開發日誌](DEVELOPMENT_LOG.md) | 依日期記錄 Analytics 工程案例、面試敘事、驗證結果與未完成限制；AI 協作歸因以每則紀錄為準。 |
 | [PRD v3.1](PRDv3.1.md) | 產品需求與 MVP 範圍；文件日期 2026-09-09。作為目前產品需求基準候選，owner/核准者待團隊確認。 |
 | [FDD v4.1](FDDv4.1.md) | 功能與技術設計；文件日期 2026-09-09。作為目前設計基準候選，owner/核准者待團隊確認。 |
 | [Admin 互動規則與驗收紀錄 v1.5](admin-interaction-rules-and-acceptance.md) | Admin 行為規格、AC-A01–AC-A06 與實測證據。文件記錄部分驗收仍有缺口；請查看本文狀態與日期，不要只依標題判定完成。 |
@@ -53,6 +54,7 @@
 | 文件 | 用途 |
 |---|---|
 | [Contract test operations](../tests/contracts/README.md) | 契約測試、隔離整合測試、必要環境與安全限制。 |
+| [GitHub Actions CI](../.github/workflows/ci.yml) | 檢視 CI 觸發條件與自動執行的檢查項目。 |
 | [Admin AC and evidence](admin-interaction-rules-and-acceptance.md) | Admin AC 驗收紀錄；內含已通過、失敗、受阻與待補項目。 |
 | [B2C regression evidence](b2c-regression-evidence-0831-0904.md) | 2026-08-31 至 2026-09-04 的 B2C 回歸測試證據快照。 |
 | [B2C product display review](b2c-product-display-data-review.md) | B2C 商品展示資料檢視與問題紀錄。 |
