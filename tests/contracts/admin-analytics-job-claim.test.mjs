@@ -34,6 +34,7 @@ function load(relative, mocks = {}, cache = new Map()) {
 
 function mockAdmin(initialRun) {
   const run = { ...initialRun };
+  const schedule = { id: initialRun.schedule_id, last_run_at: null, next_run_at: null };
   const effects = { reports: 0, reportQueries: [], uploads: 0, audits: 0, runUpdates: [] };
   let candidateReads = 0;
   let releaseCandidateReads;
@@ -45,9 +46,16 @@ function mockAdmin(initialRun) {
       return { error: null };
     }
     if (query.operation === "update") {
+      if (query.table === "admin_analytics_schedules") {
+        const matches = query.filters.every(([operator, column, value]) => operator === "eq" && schedule[column] === value);
+        if (!matches) return { error: null };
+        Object.assign(schedule, query.payload);
+        return { error: null };
+      }
       const matches = query.table === "admin_analytics_export_runs"
         && query.filters.every(([operator, column, value]) => {
           if (operator === "eq") return run[column] === value;
+          if (operator === "neq") return run[column] !== value;
           if (operator === "lte") return run[column] !== null && run[column] <= value;
           return false;
         });
@@ -70,6 +78,7 @@ function mockAdmin(initialRun) {
 
   return {
     run,
+    schedule,
     effects,
     storage: { from: () => ({ upload: async () => { effects.uploads += 1; return { error: null }; } }) },
     from(table) {
@@ -80,6 +89,7 @@ function mockAdmin(initialRun) {
         order: () => chain,
         limit: () => chain,
         eq: (column, value) => { query.filters.push(["eq", column, value]); return chain; },
+        neq: (column, value) => { query.filters.push(["neq", column, value]); return chain; },
         lte: (column, value) => { query.filters.push(["lte", column, value]); return chain; },
         update: (payload) => { query.operation = "update"; query.payload = payload; return chain; },
         insert: (payload) => { query.operation = "insert"; query.payload = payload; return chain; },
@@ -129,6 +139,7 @@ async function assertOnlyOneWorkerExecutes(status, attempt, nextRetryAt = null) 
   assert.equal(admin.effects.audits, 1);
   assert.equal(admin.run.attempt, attempt + 1);
   assert.equal(admin.run.status, "succeeded");
+  assert.equal(admin.schedule.last_run_at, admin.run.completed_at);
   const claim = admin.effects.runUpdates.find((write) => write.payload.status === "running");
   assert.ok(claim, "the winning worker atomically marks the run as running");
   assert.ok(claim.filters.some(([operator, column, value]) => operator === "eq" && column === "status" && value === status));
@@ -204,4 +215,64 @@ test("empty saved-filter arrays do not invalidate a scheduled export scope", asy
     filter_type: [],
     finder_question: [],
   });
+});
+
+test("schedule last-run time advances only after a terminal failed attempt", async () => {
+  const admin = mockAdmin({
+    id: "run-retry-state",
+    status: "queued",
+    attempt: 0,
+    max_attempts: 3,
+    next_retry_at: null,
+    query_scope: {},
+    schedule_id: "schedule-retry",
+    triggered_by: "admin-1",
+    created_at: "2026-12-03T02:00:00.000Z",
+  });
+  const mocks = {
+    "@/lib/admin-analytics-extensions": { nextRetryAt: () => "2026-12-03T03:05:00.000Z" },
+    "@/lib/analytics/report": { getB2bAnalyticsReport: async () => ({}), parseAnalyticsFilters: () => ({ error: "invalid" }), reportToCsv: () => "" },
+    "@/lib/supabase/admin": { createAdminClient: () => { throw new Error("not used in this test"); } },
+  };
+  const job = load("src/lib/admin-analytics-job.ts", mocks);
+
+  const [first, second] = await Promise.all([
+    job.executeQueuedRuns(admin, now),
+    job.executeQueuedRuns(admin, now),
+  ]);
+
+  assert.equal(first + second, 0);
+  assert.equal(admin.run.status, "failed");
+  assert.equal(admin.run.completed_at, null);
+  assert.equal(admin.schedule.last_run_at, null);
+});
+
+test("exhausted scheduled export updates the last terminal run time", async () => {
+  const admin = mockAdmin({
+    id: "run-final-failure",
+    status: "queued",
+    attempt: 2,
+    max_attempts: 3,
+    next_retry_at: null,
+    query_scope: {},
+    schedule_id: "schedule-final",
+    triggered_by: "admin-1",
+    created_at: "2026-12-03T02:00:00.000Z",
+  });
+  const mocks = {
+    "@/lib/admin-analytics-extensions": { nextRetryAt: () => "2026-12-03T03:05:00.000Z" },
+    "@/lib/analytics/report": { getB2bAnalyticsReport: async () => ({}), parseAnalyticsFilters: () => ({ error: "invalid" }), reportToCsv: () => "" },
+    "@/lib/supabase/admin": { createAdminClient: () => { throw new Error("not used in this test"); } },
+  };
+  const job = load("src/lib/admin-analytics-job.ts", mocks);
+
+  const [first, second] = await Promise.all([
+    job.executeQueuedRuns(admin, now),
+    job.executeQueuedRuns(admin, now),
+  ]);
+
+  assert.equal(first + second, 0);
+  assert.equal(admin.run.status, "failed");
+  assert.ok(admin.run.completed_at);
+  assert.equal(admin.schedule.last_run_at, admin.run.completed_at);
 });

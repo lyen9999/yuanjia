@@ -85,7 +85,7 @@ const PRODUCT_STATUS_LABELS: Record<string, string> = {
 
 type ProductSort = "active_companies" | "product_views" | "rfq_adds" | "rfq_submits";
 type SavedFilter = { id: string; name: string; scope: Record<string, unknown>; created_at: string; updated_at: string };
-type AnalyticsSchedule = { id: string; name: string; frequency: "daily" | "weekly" | "monthly"; time_local: string; weekday: number | null; month_day: number | null; is_active: boolean; last_run_at: string | null };
+type AnalyticsSchedule = { id: string; name: string; frequency: "daily" | "weekly" | "monthly"; time_local: string; weekday: number | null; month_day: number | null; is_active: boolean; last_run_at: string | null; next_run_at: string | null };
 type AnalyticsAlert = { id: string; title: string; message: string; status: "unread" | "acknowledged" | "recovered"; last_seen_at: string };
 type ExportRun = { id: string; status: string; file_name: string | null; row_count: number; error_message: string | null; created_at: string };
 type DrilldownCompany = { id: string; name: string; client_code: string; is_active: boolean; event_count: number; active_users: number; active_sessions: number; product_events: number; rfq_events: number; rfq_count: number; last_activity_at: string };
@@ -699,7 +699,15 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
               {scheduleFrequency === "monthly" ? <label className="text-sm font-semibold text-[#536168]">每月日期<input className={inputClass} max="31" min="1" onChange={(event) => setScheduleMonthDay(event.target.value)} type="number" value={scheduleMonthDay} /></label> : null}
               <div className="flex items-end sm:col-span-2"><button className={`${buttonClass} bg-[#005DAA] text-white hover:bg-[#00457F]`} disabled={!scheduleName.trim()} onClick={() => void createSchedule()} type="button">建立排程</button></div>
             </div>
-            {schedules.length ? <ul className="mt-4 space-y-2 border-t border-[#E7EDF0] pt-3 text-xs text-[#536168]">{schedules.slice(0, 5).map((schedule) => <li className="flex flex-wrap items-center justify-between gap-2" key={schedule.id}><span className="font-semibold">{schedule.name}</span><span>{schedule.frequency === "daily" ? "每日" : schedule.frequency === "weekly" ? "每週" : "每月"} {schedule.time_local.slice(0, 5)} · {schedule.is_active ? "啟用中" : "已停用"}</span><span className="flex gap-2"><button className="font-semibold text-[#00457F] underline" onClick={() => void toggleSchedule(schedule)} type="button">{schedule.is_active ? "停用" : "啟用"}</button><button className="font-semibold text-[#A43B34] underline" onClick={() => void deleteSchedule(schedule)} type="button">刪除</button></span></li>)}</ul> : <p className="mt-4 text-xs text-[#809099]">尚未建立排程。</p>}
+            {schedules.length ? <ul className="mt-4 space-y-2 border-t border-[#E7EDF0] pt-3 text-xs text-[#536168]">{schedules.slice(0, 5).map((schedule) => <li className="flex flex-wrap items-center justify-between gap-2" key={schedule.id}>
+              <span className="font-semibold">{schedule.name}</span>
+              <span>{schedule.frequency === "daily" ? "每日" : schedule.frequency === "weekly" ? "每週" : "每月"} {schedule.time_local.slice(0, 5)} · {schedule.is_active ? "啟用中" : "已停用"}</span>
+              <span className="flex flex-wrap gap-x-3 gap-y-1 text-[#65747B]">
+                <span>上次完成：{schedule.last_run_at ? new Date(schedule.last_run_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }) : "尚未執行"}</span>
+                <span>下次預定：{schedule.next_run_at ? new Date(schedule.next_run_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }) : "未排程"}</span>
+              </span>
+              <span className="flex gap-2"><button className="font-semibold text-[#00457F] underline" onClick={() => void toggleSchedule(schedule)} type="button">{schedule.is_active ? "停用" : "啟用"}</button><button className="font-semibold text-[#A43B34] underline" onClick={() => void deleteSchedule(schedule)} type="button">刪除</button></span>
+            </li>)}</ul> : <p className="mt-4 text-xs text-[#809099]">尚未建立排程。</p>}
           </details>
 
           <details className="rounded-xl border border-[#E7EDF0] bg-[#FBFDFE] p-4">

@@ -74,6 +74,32 @@ export function getDueScheduleAt(schedule: ScheduleDefinition, now: Date | strin
   return null;
 }
 
+export function getNextScheduleAt(schedule: ScheduleDefinition, after: Date | string = new Date()) {
+  const afterDate = after instanceof Date ? after : new Date(after);
+  const afterMs = afterDate.getTime();
+  if (!Number.isFinite(afterMs)) return null;
+  const localTime = schedule.time_local?.slice(0, 5);
+  if (!localTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(localTime)) return null;
+  if (schedule.frequency === "weekly" && (!Number.isInteger(schedule.weekday) || schedule.weekday! < 0 || schedule.weekday! > 6)) return null;
+  if (schedule.frequency === "monthly" && (!Number.isInteger(schedule.month_day) || schedule.month_day! < 1 || schedule.month_day! > 31)) return null;
+  if (!["daily", "weekly", "monthly"].includes(schedule.frequency)) return null;
+
+  const [year, month, day] = taipeiParts(afterDate).date.split("-").map(Number);
+  for (let offset = 0; offset <= 370; offset += 1) {
+    const candidate = new Date(Date.UTC(year, month - 1, day + offset));
+    const candidateDate = candidate.toISOString().slice(0, 10);
+    const [candidateYear, candidateMonth, candidateDay] = candidateDate.split("-").map(Number);
+    const weekday = candidate.getUTCDay();
+    const lastDay = new Date(Date.UTC(candidateYear, candidateMonth, 0)).getUTCDate();
+    if (schedule.frequency === "weekly" && weekday !== schedule.weekday) continue;
+    if (schedule.frequency === "monthly" && candidateDay !== Math.min(schedule.month_day!, lastDay)) continue;
+
+    const scheduledAt = Date.parse(`${candidateDate}T${localTime}:00+08:00`);
+    if (scheduledAt > afterMs) return new Date(scheduledAt).toISOString();
+  }
+  return null;
+}
+
 export function isScheduleDue(schedule: ScheduleDefinition, now: Date | string = new Date()) {
   return getDueScheduleAt(schedule, now) !== null;
 }
