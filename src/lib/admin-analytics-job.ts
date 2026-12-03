@@ -36,7 +36,7 @@ function queryFromScope(scope: unknown) {
     "finder_question",
   ];
   for (const field of fields) {
-    if (Array.isArray(filters[field]) && filters[field].every((value) => typeof value === "string")) {
+    if (Array.isArray(filters[field]) && filters[field].length > 0 && filters[field].every((value) => typeof value === "string")) {
       params.set(field, (filters[field] as string[]).join(","));
     }
   }

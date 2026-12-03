@@ -34,7 +34,7 @@ function load(relative, mocks = {}, cache = new Map()) {
 
 function mockAdmin(initialRun) {
   const run = { ...initialRun };
-  const effects = { reports: 0, uploads: 0, audits: 0, runUpdates: [] };
+  const effects = { reports: 0, reportQueries: [], uploads: 0, audits: 0, runUpdates: [] };
   let candidateReads = 0;
   let releaseCandidateReads;
   const candidatesReady = new Promise((resolvePromise) => { releaseCandidateReads = resolvePromise; });
@@ -106,7 +106,11 @@ async function assertOnlyOneWorkerExecutes(status, attempt, nextRetryAt = null) 
   const mocks = {
     "@/lib/admin-analytics-extensions": { nextRetryAt: () => null },
     "@/lib/analytics/report": {
-      getB2bAnalyticsReport: async () => { admin.effects.reports += 1; return {}; },
+      getB2bAnalyticsReport: async (_admin, query) => {
+        admin.effects.reports += 1;
+        admin.effects.reportQueries.push(query);
+        return {};
+      },
       parseAnalyticsFilters: () => ({ query: { dateToValue: "2026-12-03" } }),
       reportToCsv: () => "metric\r\n1",
     },
@@ -139,4 +143,65 @@ test("two Cron workers can only claim and execute one queued run", async () => {
 
 test("two Cron workers can only claim an eligible failed run once", async () => {
   await assertOnlyOneWorkerExecutes("failed", 1, "2026-12-03T02:59:00.000Z");
+});
+
+test("empty saved-filter arrays do not invalidate a scheduled export scope", async () => {
+  const admin = mockAdmin({
+    id: "run-empty-scope",
+    status: "queued",
+    attempt: 0,
+    max_attempts: 3,
+    next_retry_at: null,
+    query_scope: {
+      date_from: "2026-12-02",
+      date_to: "2026-12-03",
+      filters: {
+        customer_tier_snapshot: [],
+        channel_snapshot: [],
+        product_reference: [],
+        product_category: [],
+        product_brand: [],
+        event_name: [],
+        filter_type: [],
+        finder_question: [],
+      },
+    },
+    schedule_id: "schedule-1",
+    triggered_by: "admin-1",
+    created_at: "2026-12-03T02:00:00.000Z",
+  });
+  const analytics = load("src/lib/analytics/report.ts");
+  const mocks = {
+    "@/lib/admin-analytics-extensions": { nextRetryAt: () => null },
+    "@/lib/analytics/report": {
+      getB2bAnalyticsReport: async (_admin, query) => {
+        admin.effects.reports += 1;
+        admin.effects.reportQueries.push(query);
+        return {};
+      },
+      parseAnalyticsFilters: analytics.parseAnalyticsFilters,
+      reportToCsv: () => "metric\r\n1",
+    },
+    "@/lib/supabase/admin": { createAdminClient: () => { throw new Error("not used in this test"); } },
+  };
+  const job = load("src/lib/admin-analytics-job.ts", mocks);
+
+  const [first, second] = await Promise.all([
+    job.executeQueuedRuns(admin, now),
+    job.executeQueuedRuns(admin, now),
+  ]);
+
+  assert.equal(first + second, 1);
+  assert.equal(admin.effects.reports, 1);
+  assert.equal(admin.run.status, "succeeded");
+  assert.deepEqual(admin.effects.reportQueries[0].filters, {
+    customer_tier_snapshot: [],
+    channel_snapshot: [],
+    product_reference: [],
+    product_category: [],
+    product_brand: [],
+    event_name: [],
+    filter_type: [],
+    finder_question: [],
+  });
 });
