@@ -1,4 +1,5 @@
 import { apiError, isNonEmptyString, json, readJson } from "@/lib/api";
+import { getDueScheduleAt, getNextScheduleAt } from "@/lib/admin-analytics-extensions";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -54,9 +55,11 @@ export async function POST(request: Request) {
   if (!adminUserId) return apiError("目前無法確認管理者帳號。", 503);
 
   try {
+    const now = new Date();
+    const nextRunAt = getDueScheduleAt(parsed.value, now) ?? getNextScheduleAt(parsed.value, now);
     const { data, error } = await createAdminClient()
       .from("admin_analytics_schedules")
-      .insert({ ...parsed.value, created_by: adminUserId, updated_by: adminUserId })
+      .insert({ ...parsed.value, next_run_at: nextRunAt, created_by: adminUserId, updated_by: adminUserId })
       .select("id, name, frequency, time_local, weekday, month_day, timezone, query_scope, is_active, next_run_at, last_run_at, created_at, updated_at")
       .single();
     if (error) return apiError("目前無法建立匯出排程。", 503);

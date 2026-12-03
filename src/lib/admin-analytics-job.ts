@@ -1,4 +1,4 @@
-import { getDueScheduleAt, hasNoEventsWithBaseline, isBusinessAnomaly, nextRetryAt, taipeiParts, type ScheduleDefinition } from "@/lib/admin-analytics-extensions";
+import { getDueScheduleAt, getNextScheduleAt, hasNoEventsWithBaseline, isBusinessAnomaly, nextRetryAt, taipeiParts, type ScheduleDefinition } from "@/lib/admin-analytics-extensions";
 import { getB2bAnalyticsReport, parseAnalyticsFilters, reportToCsv } from "@/lib/analytics/report";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -12,6 +12,8 @@ type ScheduleRow = ScheduleDefinition & {
   name: string;
   query_scope: JsonObject;
   created_by: string;
+  next_run_at: string | null;
+  updated_at: string;
 };
 
 function isObject(value: unknown): value is JsonObject {
@@ -109,28 +111,53 @@ async function recoverAlert(
   if (error) throw error;
 }
 
-async function enqueueDueSchedules(admin: ReturnType<typeof createAdminClient>, now: Date) {
+export async function enqueueDueSchedules(admin: ReturnType<typeof createAdminClient>, now: Date) {
   const { data, error } = await admin
     .from("admin_analytics_schedules")
-    .select("id, name, frequency, time_local, weekday, month_day, query_scope, created_by")
+    .select("id, name, frequency, time_local, weekday, month_day, query_scope, created_by, next_run_at, updated_at")
     .eq("is_active", true);
   if (error) throw error;
   let queued = 0;
   for (const schedule of (data ?? []) as ScheduleRow[]) {
     const scheduledFor = getDueScheduleAt(schedule, now);
-    if (!scheduledFor) continue;
-    const { error: insertError } = await admin.from("admin_analytics_export_runs").insert({
-      schedule_id: schedule.id,
-      triggered_by: schedule.created_by,
-      status: "queued",
-      scheduled_for: scheduledFor,
-      query_scope: schedule.query_scope,
-      max_attempts: 3,
-    });
-    if (!insertError) queued += 1;
-    else if (insertError.code !== "23505") throw insertError;
+    if (scheduledFor) {
+      const { error: insertError } = await admin.from("admin_analytics_export_runs").insert({
+        schedule_id: schedule.id,
+        triggered_by: schedule.created_by,
+        status: "queued",
+        scheduled_for: scheduledFor,
+        query_scope: schedule.query_scope,
+        max_attempts: 3,
+      });
+      if (!insertError) queued += 1;
+      else if (insertError.code !== "23505") throw insertError;
+    }
+
+    const nextRunAt = getNextScheduleAt(schedule, scheduledFor ?? now);
+    if (nextRunAt && (scheduledFor || !schedule.next_run_at || schedule.next_run_at <= now.toISOString())) {
+      const { error: updateError } = await admin
+        .from("admin_analytics_schedules")
+        .update({ next_run_at: nextRunAt })
+        .eq("id", schedule.id)
+        .eq("updated_at", schedule.updated_at);
+      if (updateError) throw updateError;
+    }
   }
   return queued;
+}
+
+async function recordScheduleCompletion(admin: ReturnType<typeof createAdminClient>, scheduleId: string | null, completedAt: string) {
+  if (!scheduleId) return;
+  const { error } = await admin
+    .from("admin_analytics_schedules")
+    .update({ last_run_at: completedAt })
+    .eq("id", scheduleId);
+  if (error) {
+    console.error("Admin Analytics schedule completion timestamp update failed", {
+      schedule_id: scheduleId,
+      error: error instanceof Error ? error.message : "Unknown schedule update error",
+    });
+  }
 }
 
 async function executeRun(admin: ReturnType<typeof createAdminClient>, run: JsonObject & { id: string; attempt: number; max_attempts: number; query_scope: JsonObject; schedule_id: string | null; triggered_by: string | null }) {
@@ -159,28 +186,32 @@ async function executeRun(admin: ReturnType<typeof createAdminClient>, run: Json
       row_count: rowCount,
     });
     if (auditError) throw auditError;
+    const completedAt = new Date().toISOString();
     const { error: completionError } = await admin.from("admin_analytics_export_runs").update({
       status: "succeeded",
       file_path: filePath,
       file_name: fileName,
       row_count: rowCount,
-      completed_at: new Date().toISOString(),
+      completed_at: completedAt,
       expires_at: expiresAt,
       next_retry_at: null,
     }).eq("id", run.id).eq("status", "running");
     if (completionError) throw completionError;
+    await recordScheduleCompletion(admin, run.schedule_id, completedAt);
     return { succeeded: true };
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 500) : "排程匯出失敗。";
     const exhausted = attempt >= Number(run.max_attempts ?? 3);
+    const completedAt = exhausted ? new Date().toISOString() : null;
     const { error: failureUpdateError } = await admin.from("admin_analytics_export_runs").update({
       status: "failed",
       attempt,
       error_message: message,
-      completed_at: exhausted ? new Date().toISOString() : null,
+      completed_at: completedAt,
       next_retry_at: exhausted ? null : nextRetryAt(now),
     }).eq("id", run.id).eq("status", "running");
     if (failureUpdateError) throw failureUpdateError;
+    if (completedAt) await recordScheduleCompletion(admin, run.schedule_id, completedAt);
     if (exhausted && run.schedule_id) {
       await saveAlert(admin, "scheduled_export_failure", run.schedule_id, "排程匯出失敗", `排程匯出連續失敗：${message}`, { run_id: run.id });
     }
