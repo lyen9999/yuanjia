@@ -85,7 +85,7 @@ const PRODUCT_STATUS_LABELS: Record<string, string> = {
 
 type ProductSort = "active_companies" | "product_views" | "rfq_adds" | "rfq_submits";
 type SavedFilter = { id: string; name: string; scope: Record<string, unknown>; created_at: string; updated_at: string };
-type AnalyticsSchedule = { id: string; name: string; frequency: "daily" | "weekly" | "monthly"; time_local: string; weekday: number | null; month_day: number | null; is_active: boolean; last_run_at: string | null };
+type AnalyticsSchedule = { id: string; name: string; frequency: "daily" | "weekly" | "monthly"; time_local: string; weekday: number | null; month_day: number | null; is_active: boolean; last_run_at: string | null; next_run_at: string | null };
 type AnalyticsAlert = { id: string; title: string; message: string; status: "unread" | "acknowledged" | "recovered"; last_seen_at: string };
 type ExportRun = { id: string; status: string; file_name: string | null; row_count: number; error_message: string | null; created_at: string };
 type DrilldownCompany = { id: string; name: string; client_code: string; is_active: boolean; event_count: number; active_users: number; active_sessions: number; product_events: number; rfq_events: number; rfq_count: number; last_activity_at: string };
@@ -291,6 +291,7 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
   const [savedFilterName, setSavedFilterName] = useState("");
   const [selectedSavedFilter, setSelectedSavedFilter] = useState("");
+  const [selectedSavedFilterName, setSelectedSavedFilterName] = useState("");
   const [schedules, setSchedules] = useState<AnalyticsSchedule[]>([]);
   const [scheduleName, setScheduleName] = useState("");
   const [scheduleFrequency, setScheduleFrequency] = useState<AnalyticsSchedule["frequency"]>("daily");
@@ -444,6 +445,43 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
       setManagementError("");
     } catch (reason) {
       setManagementError(reason instanceof Error ? reason.message : "目前無法保存常用篩選。");
+    }
+  }
+
+  async function updateSavedFilter() {
+    const selected = savedFilters.find((item) => item.id === selectedSavedFilter);
+    const scope = currentScope();
+    if (!selected || !scope || !selectedSavedFilterName.trim()) {
+      setManagementError("請先選擇常用篩選並確認名稱與報表條件。");
+      return;
+    }
+    try {
+      const result = await adminRequest<{ filter: SavedFilter }>(`/api/admin/analytics/saved-filters/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: selectedSavedFilterName.trim(), scope }),
+      });
+      setSavedFilters((current) => [result.filter, ...current.filter((item) => item.id !== result.filter.id)]);
+      setSelectedSavedFilterName(result.filter.name);
+      setManagementMessage(`已更新常用篩選「${result.filter.name}」。`);
+      setManagementError("");
+    } catch (reason) {
+      setManagementError(reason instanceof Error ? reason.message : "目前無法更新常用篩選。");
+    }
+  }
+
+  async function deleteSavedFilter() {
+    const selected = savedFilters.find((item) => item.id === selectedSavedFilter);
+    if (!selected || !window.confirm(`確定刪除常用篩選「${selected.name}」嗎？`)) return;
+    try {
+      await adminRequest(`/api/admin/analytics/saved-filters/${selected.id}`, { method: "DELETE" });
+      setSavedFilters((current) => current.filter((item) => item.id !== selected.id));
+      setSelectedSavedFilter("");
+      setSelectedSavedFilterName("");
+      setManagementMessage(`已刪除常用篩選「${selected.name}」。`);
+      setManagementError("");
+    } catch (reason) {
+      setManagementError(reason instanceof Error ? reason.message : "目前無法刪除常用篩選。");
     }
   }
 
@@ -635,14 +673,19 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
             <summary className="cursor-pointer font-bold text-[#17242A]">常用篩選</summary>
             <div className="mt-4 space-y-3">
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <label className="text-sm font-semibold text-[#536168]">載入已保存條件<select className={inputClass} onChange={(event) => setSelectedSavedFilter(event.target.value)} value={selectedSavedFilter}><option value="">選擇常用篩選</option>{savedFilters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                <label className="text-sm font-semibold text-[#536168]">載入已保存條件<select className={inputClass} onChange={(event) => { const id = event.target.value; setSelectedSavedFilter(id); setSelectedSavedFilterName(savedFilters.find((item) => item.id === id)?.name ?? ""); }} value={selectedSavedFilter}><option value="">選擇常用篩選</option>{savedFilters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                 <button className={`${buttonClass} self-end border border-[#B8CBD4] bg-white text-[#00457F] hover:bg-[#EAF5FB]`} disabled={!selectedSavedFilter} onClick={loadSavedFilter} type="button">套用</button>
               </div>
+              {selectedSavedFilter ? <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                <label className="text-sm font-semibold text-[#536168]">更新所選條件與名稱<input className={inputClass} maxLength={80} onChange={(event) => setSelectedSavedFilterName(event.target.value)} value={selectedSavedFilterName} /></label>
+                <button className={`${buttonClass} self-end border border-[#B8CBD4] bg-white text-[#00457F] hover:bg-[#EAF5FB]`} disabled={!selectedSavedFilterName.trim()} onClick={() => void updateSavedFilter()} type="button">更新條件</button>
+                <button className={`${buttonClass} self-end border border-[#F0C6C3] bg-white text-[#A43B34] hover:bg-[#FFF3F2]`} onClick={() => void deleteSavedFilter()} type="button">刪除</button>
+              </div> : null}
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <label className="text-sm font-semibold text-[#536168]">保存目前日期與篩選<input className={inputClass} maxLength={80} onChange={(event) => setSavedFilterName(event.target.value)} placeholder="例如：本月 RFQ 追蹤" value={savedFilterName} /></label>
                 <button className={`${buttonClass} self-end bg-[#005DAA] text-white hover:bg-[#00457F]`} disabled={!savedFilterName.trim()} onClick={() => void saveFilter()} type="button">保存</button>
               </div>
-              <p className="text-xs text-[#809099]">只保存日期、篩選與事件條件；不保存客戶明細或原始事件。</p>
+              <p className="text-xs text-[#809099]">更新會以目前報表已套用的日期與篩選取代所選項目。只保存日期、篩選與事件條件；不保存客戶明細或原始事件。</p>
             </div>
           </details>
 
@@ -656,7 +699,15 @@ export default function AnalyticsReportPanel({ revision = 0 }: { revision?: numb
               {scheduleFrequency === "monthly" ? <label className="text-sm font-semibold text-[#536168]">每月日期<input className={inputClass} max="31" min="1" onChange={(event) => setScheduleMonthDay(event.target.value)} type="number" value={scheduleMonthDay} /></label> : null}
               <div className="flex items-end sm:col-span-2"><button className={`${buttonClass} bg-[#005DAA] text-white hover:bg-[#00457F]`} disabled={!scheduleName.trim()} onClick={() => void createSchedule()} type="button">建立排程</button></div>
             </div>
-            {schedules.length ? <ul className="mt-4 space-y-2 border-t border-[#E7EDF0] pt-3 text-xs text-[#536168]">{schedules.slice(0, 5).map((schedule) => <li className="flex flex-wrap items-center justify-between gap-2" key={schedule.id}><span className="font-semibold">{schedule.name}</span><span>{schedule.frequency === "daily" ? "每日" : schedule.frequency === "weekly" ? "每週" : "每月"} {schedule.time_local.slice(0, 5)} · {schedule.is_active ? "啟用中" : "已停用"}</span><span className="flex gap-2"><button className="font-semibold text-[#00457F] underline" onClick={() => void toggleSchedule(schedule)} type="button">{schedule.is_active ? "停用" : "啟用"}</button><button className="font-semibold text-[#A43B34] underline" onClick={() => void deleteSchedule(schedule)} type="button">刪除</button></span></li>)}</ul> : <p className="mt-4 text-xs text-[#809099]">尚未建立排程。</p>}
+            {schedules.length ? <ul className="mt-4 space-y-2 border-t border-[#E7EDF0] pt-3 text-xs text-[#536168]">{schedules.slice(0, 5).map((schedule) => <li className="flex flex-wrap items-center justify-between gap-2" key={schedule.id}>
+              <span className="font-semibold">{schedule.name}</span>
+              <span>{schedule.frequency === "daily" ? "每日" : schedule.frequency === "weekly" ? "每週" : "每月"} {schedule.time_local.slice(0, 5)} · {schedule.is_active ? "啟用中" : "已停用"}</span>
+              <span className="flex flex-wrap gap-x-3 gap-y-1 text-[#65747B]">
+                <span>上次完成：{schedule.last_run_at ? new Date(schedule.last_run_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }) : "尚未執行"}</span>
+                <span>下次預定：{schedule.next_run_at ? new Date(schedule.next_run_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }) : "未排程"}</span>
+              </span>
+              <span className="flex gap-2"><button className="font-semibold text-[#00457F] underline" onClick={() => void toggleSchedule(schedule)} type="button">{schedule.is_active ? "停用" : "啟用"}</button><button className="font-semibold text-[#A43B34] underline" onClick={() => void deleteSchedule(schedule)} type="button">刪除</button></span>
+            </li>)}</ul> : <p className="mt-4 text-xs text-[#809099]">尚未建立排程。</p>}
           </details>
 
           <details className="rounded-xl border border-[#E7EDF0] bg-[#FBFDFE] p-4">

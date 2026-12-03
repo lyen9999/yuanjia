@@ -15,6 +15,7 @@ test("analytics extension domain helpers define the confirmed schedule and alert
   const source = read("src/lib/admin-analytics-extensions.ts");
   assert.match(source, /export function validateSavedFilterName/);
   assert.match(source, /export function resolveMonthlyRunDate/);
+  assert.match(source, /export function getNextScheduleAt/);
   assert.match(source, /export function isBusinessAnomaly/);
   assert.match(source, /export function shouldCreateAlert/);
   assert.match(source, /50/);
@@ -62,6 +63,16 @@ test("analytics extension API and cron routes re-check admin and cron secret bou
   assert.match(routeSources.at(-1), /export async function GET/);
 });
 
+test("schedule APIs initialize and recalculate next_run_at when recurrence changes", () => {
+  const createRoute = read("src/app/api/admin/analytics/schedules/route.ts");
+  const updateRoute = read("src/app/api/admin/analytics/schedules/[id]/route.ts");
+  assert.match(createRoute, /getDueScheduleAt\(parsed\.value, now\) \?\? getNextScheduleAt\(parsed\.value, now\)/);
+  assert.match(createRoute, /next_run_at: nextRunAt/);
+  assert.match(updateRoute, /const recurrenceChanged = recurrenceFields\.some/);
+  assert.match(updateRoute, /updates\.next_run_at = nextSchedule\.is_active/);
+  assert.match(updateRoute, /: null;/);
+});
+
 test("analytics panel exposes the shared filters, alert, schedule and drilldown entry points", () => {
   const panel = read("src/app/admin/analytics-report-panel.tsx");
   for (const label of ["常用篩選", "排程匯出", "告警中心", "查看客戶明細", "匯出歷史"]) {
@@ -69,4 +80,19 @@ test("analytics panel exposes the shared filters, alert, schedule and drilldown 
   }
   assert.match(panel, /少於 5 家.*不可下鑽|不可下鑽/);
   assert.match(panel, /\/api\/admin\/analytics\/drilldown/);
+  assert.match(panel, /上次完成：/);
+  assert.match(panel, /下次預定：/);
+  assert.match(panel, /timeZone: "Asia\/Taipei"/);
+});
+
+test("saved filters expose selected-record updates and confirmed deletion", () => {
+  const panel = read("src/app/admin/analytics-report-panel.tsx");
+  assert.match(panel, /async function updateSavedFilter\(\)/);
+  assert.match(panel, /\/api\/admin\/analytics\/saved-filters\/\$\{selected\.id\}/);
+  assert.match(panel, /method: "PATCH"/);
+  assert.match(panel, /name: selectedSavedFilterName\.trim\(\), scope/);
+  assert.match(panel, /async function deleteSavedFilter\(\)/);
+  assert.match(panel, /window\.confirm\(`確定刪除常用篩選/);
+  assert.match(panel, /method: "DELETE"/);
+  assert.match(panel, /更新條件/);
 });

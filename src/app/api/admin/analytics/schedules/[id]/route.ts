@@ -1,4 +1,5 @@
 import { apiError, isUuid, json, readJson } from "@/lib/api";
+import { getDueScheduleAt, getNextScheduleAt } from "@/lib/admin-analytics-extensions";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -65,9 +66,27 @@ export async function PATCH(
   if (!adminUserId) return apiError("目前無法確認管理者帳號。", 503);
 
   try {
-    const { data, error } = await createAdminClient()
+    const admin = createAdminClient();
+    const recurrenceFields = ["frequency", "time_local", "weekday", "month_day", "is_active"];
+    const recurrenceChanged = recurrenceFields.some((field) => field in parsed.value);
+    const updates: Record<string, unknown> = { ...parsed.value, updated_by: adminUserId };
+    if (recurrenceChanged) {
+      const { data: current, error: readError } = await admin
+        .from("admin_analytics_schedules")
+        .select("frequency, time_local, weekday, month_day, is_active")
+        .eq("id", id)
+        .maybeSingle();
+      if (readError) return apiError("目前無法讀取匯出排程。", 503);
+      if (!current) return apiError("找不到指定匯出排程。", 404);
+      const nextSchedule = { ...current, ...parsed.value };
+      updates.next_run_at = nextSchedule.is_active
+        ? getDueScheduleAt(nextSchedule, new Date()) ?? getNextScheduleAt(nextSchedule, new Date())
+        : null;
+    }
+
+    const { data, error } = await admin
       .from("admin_analytics_schedules")
-      .update({ ...parsed.value, updated_by: adminUserId })
+      .update(updates)
       .eq("id", id)
       .select("id, name, frequency, time_local, weekday, month_day, timezone, query_scope, is_active, next_run_at, last_run_at, created_at, updated_at")
       .maybeSingle();
